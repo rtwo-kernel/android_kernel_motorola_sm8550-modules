@@ -7,7 +7,12 @@
 # listed in TARGET_KERNEL_EXT_MODULES one by one, in order, as
 #   make -C <module dir> M=<module dir relative to KERNEL_SRC> KERNEL_SRC=... O=...
 # Since Linux 6.13 the objects (and Module.symvers) of such an external module
-# are written to its own source directory.
+# are written to its own source directory, unless an output directory is given
+# (MO= or KBUILD_EXTMOD_OUTPUT). The Android build runs this with the source
+# tree read-only, so when O= is set every module is built in
+#   <O>/../sm8550-modules/<module dir>
+# (out/target/product/<device>/obj/sm8550-modules/..., where the 5.15 build put
+# them too).
 #
 # Nothing here is specific to a single module:
 #  - include/vendor: Qualcomm vendor headers that are not part of ACK 6.18,
@@ -26,8 +31,18 @@ KALAMA_MODULE_MACROS := $(strip $(shell sed -e 's/\#.*//' $(SM8550_MODULES_ROOT)
 
 # Directory of the module being built (Makefile is run with make -C <dir>)
 KALAMA_THIS_MODULE := $(abspath $(CURDIR))
-KALAMA_EXTRA_SYMBOLS := $(filter-out $(KALAMA_THIS_MODULE)/%,\
-	$(shell find $(SM8550_MODULES_ROOT) -name Module.symvers -size +0c 2>/dev/null | sort))
+ifneq ($(O),)
+KALAMA_OUT_ROOT := $(abspath $(O)/..)/sm8550-modules
+KALAMA_THIS_OUT := $(KALAMA_OUT_ROOT)/$(patsubst $(SM8550_MODULES_ROOT)/%,%,$(KALAMA_THIS_MODULE))
+# Read by the kernel Makefile when MO= is not on the command line; exported so
+# that the modules and modules_install sub-makes both use it.
+export KBUILD_EXTMOD_OUTPUT := $(KALAMA_THIS_OUT)
+else
+KALAMA_OUT_ROOT := $(SM8550_MODULES_ROOT)
+KALAMA_THIS_OUT := $(KALAMA_THIS_MODULE)
+endif
+KALAMA_EXTRA_SYMBOLS := $(filter-out $(KALAMA_THIS_OUT)/%,\
+	$(shell find $(KALAMA_OUT_ROOT) -name Module.symvers -size +0c 2>/dev/null | sort))
 
 KBUILD_OPTIONS += NOSTDINC_FLAGS="-nostdinc -I$(KALAMA_VENDOR_INC) -I$(KALAMA_VENDOR_INC)/uapi"
 KBUILD_OPTIONS += KCFLAGS="$(KALAMA_MODULE_MACROS) $(KALAMA_EXTRA_KCFLAGS)"
